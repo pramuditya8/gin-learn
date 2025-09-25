@@ -29,16 +29,123 @@ type Bioskop struct {
 	Rating float64 `json:"rating"`
 }
 
+func getBioskop(c *gin.Context) {
+	sqlStatement := `SELECT id, nama, lokasi, rating FROM bioskop`
+	rows, err := db.Query(sqlStatement)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve bioskop data"})
+		return
+	}
+	defer rows.Close()
+
+	var listBioskop []Bioskop
+	for rows.Next() {
+		var bioskop Bioskop
+		if err := rows.Scan(&bioskop.ID, &bioskop.Nama, &bioskop.Lokasi, &bioskop.Rating); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve bioskop data"})
+			return
+		}
+		listBioskop = append(listBioskop, bioskop)
+	}
+
+	if err := rows.Err(); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve bioskop data"})
+		return
+	}
+
+	c.JSON(http.StatusOK, listBioskop)
+}
+
+func getBioskopByID(c *gin.Context) {
+	id := c.Param("id")
+
+	sqlStatement := `SELECT id, nama, lokasi, rating FROM bioskop WHERE id = $1`
+	var bioskop Bioskop
+	err := db.QueryRow(sqlStatement, id).Scan(&bioskop.ID, &bioskop.Nama, &bioskop.Lokasi, &bioskop.Rating)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Bioskop not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve bioskop data"})
+		return
+	}
+
+	c.JSON(http.StatusOK, bioskop)
+}
+
+func updateBioskop(c *gin.Context) {
+	id := c.Param("id")
+
+	var bioskop Bioskop
+	if err := c.ShouldBindJSON(&bioskop); err != nil {
+		if bioskop.Nama == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Nama cannot be empty"})
+			return
+		}
+		if bioskop.Lokasi == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Lokasi cannot be empty"})
+			return
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	sqlStatement := `UPDATE bioskop SET nama = $1, lokasi = $2, rating = $3 WHERE id = $4`
+	result, err := db.Exec(sqlStatement, bioskop.Nama, bioskop.Lokasi, bioskop.Rating, id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update bioskop data"})
+		return
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	if rowsAffected == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Bioskop not found"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Bioskop updated successfully"})
+}
+
+func deleteBioskop(c *gin.Context) {
+	id := c.Param("id")
+
+	sqlStatement := `DELETE FROM bioskop WHERE id = $1`
+	result, err := db.Exec(sqlStatement, id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete bioskop data"})
+		return
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get affected rows"})
+		return
+	}
+
+	if rowsAffected == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Bioskop not found"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Bioskop deleted successfully"})
+}
+
 func createBioskop(c *gin.Context) {
 	var bioskop Bioskop
 
 	if err := c.ShouldBindJSON(&bioskop); err != nil {
 		if bioskop.Nama == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Nama tidak boleh kosong."})
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Nama cannot be empty."})
 			return
 		}
 		if bioskop.Lokasi == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Lokasi tidak boleh kosong."})
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Lokasi cannot be empty."})
 			return
 		}
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -89,7 +196,11 @@ func main() {
 
 	router := gin.Default()
 
+	router.GET("/bioskop", getBioskop)
+	router.GET("/bioskop/:id", getBioskopByID)
 	router.POST("/bioskop", createBioskop)
+	router.PUT("/bioskop/:id", updateBioskop)
+	router.DELETE("/bioskop/:id", deleteBioskop)
 
 	router.Run(":8080")
 }
